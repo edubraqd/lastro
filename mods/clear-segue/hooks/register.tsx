@@ -14,6 +14,10 @@ const pendente = atom(
 // Fim de cada chamada de obra (as ultimas 200). Le-lo no desenho redesenha a
 // faixa a cada chamada, e o estado do handoff fica em dia sozinho.
 const obras = atom({ plugin: 'clear-segue', key: 'obras' } as const, [] as number[])
+// Contexto ocupado, empurrado pelo session.measure. O usage() lido no desenho
+// nao redesenha a faixa e vem sem percent logo depois do clear (medido 28/11:
+// a faixa nunca mostrou o ctx no app).
+const ctx = atom({ plugin: 'clear-segue', key: 'ctx' } as const, null as number | null)
 
 // O /clear pode derrubar o processo: o "armado" mora no $.store, por pasta.
 const KEY = 'armed'
@@ -126,6 +130,7 @@ async function limpar(
     }
 
     await update($, obras, () => [])
+    await update($, ctx, () => null)
 
     if (!seguir) return
 
@@ -189,6 +194,14 @@ export const register: Register = on => {
     }
 
     return r
+  })
+
+  on('session.measure', async ($, e, next) => {
+    const pct = e.context.percent ?? null
+
+    if (pct !== (await read($, ctx))) await update($, ctx, () => pct)
+
+    return next(e)
   })
 
   // Qualquer prompt digitado desarma o Segue.
@@ -318,10 +331,12 @@ export const register: Register = on => {
 
     // Ao lado dos botoes: o estado do handoff e o contexto ocupado.
     const hd = await handoff($)
-    const pct = await $.session.usage().then(
-      u => u.context.percent,
-      () => undefined,
-    )
+    const pct =
+      (await read($, ctx)) ??
+      (await $.session.usage().then(
+        u => u.context.percent,
+        () => undefined,
+      ))
     const estado =
       hd === undefined
         ? 'sem handoff'

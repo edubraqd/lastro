@@ -11,6 +11,7 @@ declare module 'claude-code' {
       isStale: boolean
       pendente: Pendente | null
       obras: number[]
+      ctx: number | null
     }
   }
 }

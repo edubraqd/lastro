@@ -471,3 +471,20 @@ test('a faixa mostra o estado do handoff e o contexto', async ($, on) => {
   expect(t).not.toContain('text-warning')
   await ui2.unmount()
 })
+
+test('ctx chega depois de montada: a faixa redesenha pelo session.measure', async ($, on) => {
+  // Sessao recem-limpa: sem resposta ainda, o usage nao tem percent.
+  mundo(on, { inicio: T0 })
+  on('session.measure', (_: unknown, e: any) => ({ changed: e.changed }))
+
+  const ui = await $.ui.mount(BAND)
+  expect(JSON.stringify(await ui.drawn())).not.toContain('ctx')
+
+  await $.session.measure({
+    context: { window: 200_000, tokens: 84_000, percent: 42 },
+    rateLimits: [],
+    changed: ['context'],
+  } as any)
+  expect(JSON.stringify(await ui.drawn())).toContain('ctx 42%')
+  await ui.unmount()
+})
