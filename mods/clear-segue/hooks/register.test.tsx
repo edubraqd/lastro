@@ -22,10 +22,19 @@ const T0 = 1_000_000
 // O mundo embaixo do mod. `mtime` undefined = handoff nao existe.
 function mundo(
   on: any,
-  o: { mtime?: number; armed?: unknown; clearFalha?: boolean; cwd?: string },
+  o: {
+    mtime?: number
+    armed?: unknown
+    clearFalha?: boolean
+    cwd?: string
+    inicio?: number
+    pct?: number
+  },
 ) {
   const w = {
     mtime: o.mtime,
+    inicio: o.inicio,
+    pct: o.pct,
     cmds: [] as string[],
     prompts: [] as string[],
     toasts: [] as string[],
@@ -44,6 +53,17 @@ function mundo(
     w.store.delete(e.key)
 
     return { value: undefined }
+  })
+  on('session.usage', () => {
+    if (w.inicio === undefined) throw new Error('sem usage')
+
+    return {
+      value: {
+        startedAt: w.inicio,
+        context: { window: 200_000, percent: w.pct },
+        rateLimits: [],
+      },
+    }
   })
   on('session.root', () => ({ value: CWD }))
   on('session.cwd', () => ({ value: o.cwd ?? CWD }))
@@ -91,7 +111,7 @@ const fim = (reason: 'answer' | 'aborted' = 'answer') =>
 async function chaves(ui: any): Promise<string[]> {
   const ks: string[] = []
 
-  for (const k of ['segue', 'cancelar', 'denovo', 'forcar', 'clear-segue', 'clear'])
+  for (const k of ['segue', 'descartar', 'cancelar', 'denovo', 'forcar', 'clear-segue', 'clear'])
     if ((await ui.find({ key: k })) !== undefined) ks.push(k)
 
   return ks
@@ -126,7 +146,7 @@ test('So clear: limpa, arma, e o botao Segue manda o segue', async ($, on) => {
   await ui.unmount()
 
   const ui2 = await $.ui.mount(BAND)
-  expect(await chaves(ui2)).toEqual(['segue'])
+  expect(await chaves(ui2)).toEqual(['segue', 'descartar'])
   await ui2.press({ key: 'segue' })
   expect(w.prompts.length).toBe(1)
   expect(w.prompts[0]).toContain(`segue pelo handoff ${REL}`)
@@ -337,6 +357,117 @@ test('cwd movido por cd: o handoff e o armado seguem a raiz do projeto', async (
   await ui.unmount()
 
   const ui2 = await $.ui.mount(BAND)
-  expect(await chaves(ui2)).toEqual(['segue'])
+  expect(await chaves(ui2)).toEqual(['segue', 'descartar'])
+  await ui2.unmount()
+})
+
+const TRABALHANDO = { ...BAND, props: { ...BAND.props, isWorking: true } } as const
+
+test('clique com turno rodando: espera o fim do turno e so entao limpa', async ($, on) => {
+  const w = mundo(on, { mtime: T0 })
+
+  const ui = await $.ui.mount(TRABALHANDO)
+  await ui.press({ key: 'clear-segue' })
+  expect(w.cmds).toEqual([])
+  expect(w.prompts).toEqual([])
+  await ui.unmount()
+
+  const ui2 = await $.ui.mount(TRABALHANDO)
+  expect(await chaves(ui2)).toEqual(['cancelar'])
+  await ui2.unmount()
+
+  // O fim do turno em curso nao cancela: dispara o pedido normal.
+  await $.turn.complete(fim())
+  await w.clock.advance(300)
+  expect(w.cmds).toEqual(['clear'])
+  expect(w.prompts.length).toBe(1)
+  expect(w.prompts[0]).toContain(`segue pelo handoff ${REL}`)
+})
+
+test('clique com turno rodando e sem handoff: pede a gravacao depois do turno', async ($, on) => {
+  const w = mundo(on, {})
+
+  const ui = await $.ui.mount(TRABALHANDO)
+  await ui.press({ key: 'clear-segue' })
+  await ui.unmount()
+  await $.turn.complete(fim())
+  await w.clock.advance(300)
+  expect(w.prompts.length).toBe(1)
+  expect(w.prompts[0]).toContain('escreva o handoff')
+
+  // O turno da gravacao termina com o handoff escrito: limpa.
+  w.mtime = w.clock.now()
+  await $.turn.complete(fim())
+  await w.clock.advance(300)
+  expect(w.cmds).toEqual(['clear'])
+  expect(w.prompts[1]).toContain(`segue pelo handoff ${REL}`)
+})
+
+test('duplo clique sem handoff: um pedido so', async ($, on) => {
+  const w = mundo(on, {})
+
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'clear-segue' })
+  await ui.unmount()
+  const ui2 = await $.ui.mount(BAND)
+  expect(await ui2.find({ key: 'clear-segue' })).toBeUndefined()
+  await ui2.unmount()
+  expect(w.prompts.length).toBe(1)
+})
+
+test('Descartar tira o Segue armado', async ($, on) => {
+  const w = mundo(on, { mtime: T0 })
+
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'clear' })
+  await ui.unmount()
+
+  const ui2 = await $.ui.mount(BAND)
+  await ui2.press({ key: 'descartar' })
+  await ui2.unmount()
+  expect(w.store.has('armed')).toBe(false)
+  expect(w.prompts).toEqual([])
+
+  const ui3 = await $.ui.mount(BAND)
+  expect(await chaves(ui3)).toEqual(['clear-segue', 'clear'])
+  await ui3.unmount()
+})
+
+test('armado na pasta nao vaza para outra sessao aberta antes do clear', async ($, on) => {
+  const w = mundo(on, {
+    mtime: T0,
+    armed: { cwd: CWD, at: T0, handoff: REL },
+    inicio: T0 - 60 * 60 * 1000,
+  })
+
+  const ui = await $.ui.mount(BAND)
+  expect(await chaves(ui)).toEqual(['clear-segue', 'clear'])
+  await ui.unmount()
+
+  // A sessao que nasceu do clear (startedAt logo depois de armar) ve o Segue.
+  w.inicio = T0 + 50
+  const ui2 = await $.ui.mount(BAND)
+  expect(await chaves(ui2)).toEqual(['segue', 'descartar'])
+  await ui2.unmount()
+})
+
+test('a faixa mostra o estado do handoff e o contexto', async ($, on) => {
+  const w = mundo(on, { inicio: T0, pct: 85 })
+
+  const ui = await $.ui.mount(BAND)
+  let t = JSON.stringify(await ui.drawn())
+  expect(t).toContain('sem handoff')
+  expect(t).toContain('ctx 85%')
+  expect(t).toContain('text-warning')
+  await ui.unmount()
+
+  w.mtime = T0
+  w.pct = 40
+  await w.clock.advance(60_000)
+  await $.tool.call({ tool: 'Bash', command: 'ls' } as any)
+  const ui2 = await $.ui.mount(BAND)
+  t = JSON.stringify(await ui2.drawn())
+  expect(t).toContain('handoff defasado (1)')
+  expect(t).not.toContain('text-warning')
   await ui2.unmount()
 })

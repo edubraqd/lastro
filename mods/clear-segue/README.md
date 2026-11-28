@@ -21,6 +21,17 @@ começa por ela.
 | **Clear + Segue** | Confere o handoff, roda o `/clear` e envia o `segue` sozinho. Você não digita nada. |
 | **Só clear** | Confere o handoff e roda o `/clear`. A faixa passa a mostrar **Segue**, para você mandar quando quiser. Serve para limpar e pedir outra coisa. |
 
+Ao lado dos botões a faixa diz como está o handoff (`handoff em dia`,
+`handoff defasado (N)`, com N chamadas feitas depois dele, ou `sem handoff`)
+e quanto do contexto a conversa já ocupa (`ctx 62%`). A partir de 80% o número
+fica na cor de alerta. Os dois se atualizam a cada chamada de ferramenta.
+
+### Clicou com o Claude trabalhando
+
+O clique não interrompe nada: a faixa passa a mostrar
+**Clear + Segue no fim do turno… cancelar**, e o pedido sai quando o Claude
+termina o que estava fazendo.
+
 O handoff é um arquivo do projeto, `.claude/handoff-<8 primeiros caracteres da
 sessão>.md`, com o que foi feito (e a prova), o que falta, o que foi tentado e
 descartado e a próxima ação segura.
@@ -41,8 +52,9 @@ editar arquivo e rodar comando, sim.
 
 ![Faixa com o botão Segue](docs/botao-segue.png)
 
-O **Segue** fica disponível por 30 minutos, só na pasta do projeto em que você
-limpou. Se você digitar qualquer mensagem, ele some.
+O **Segue** aparece só na conversa que nasceu daquele `/clear`, não em outra
+conversa aberta na mesma pasta, e vale por 30 minutos. Ele some se você digitar
+qualquer mensagem ou tocar em **Descartar**.
 
 ### Se o handoff continuar velho
 
@@ -56,7 +68,8 @@ ele grava.
 
 > A primeira imagem é um print do aplicativo. As outras três foram desenhadas
 > sobre esse print, com os rótulos exatos do código, porque esses estados duram
-> poucos segundos na tela.
+> poucos segundos na tela. As imagens são de antes do estado do handoff e do
+> contexto ao lado dos botões, e do botão Descartar.
 
 ## Instalar
 
@@ -126,9 +139,11 @@ claude plugin validate mods/clear-segue
 claude plugin test mods/clear-segue
 ```
 
-São 13 testes dos caminhos do botão (`hooks/register.test.tsx`), rodando contra
+São 19 testes dos caminhos do botão (`hooks/register.test.tsx`), rodando contra
 o motor do Claude Code com relógio, disco e armazenamento falsos. Eles não
-cobrem o `/clear` real nem a pintura da faixa.
+cobrem o `/clear` real nem a pintura da faixa. A regra de que o Segue vale só
+para a conversa nascida do `/clear` usa o `startedAt` de `$.session.usage()`;
+sem ele, volta à regra antiga (mesma pasta, 30 minutos).
 
 Desinstalar: `/plugin uninstall clear-segue` (caminho 1) ou tirar a pasta de
 `CLAUDE_CODE_PLUGIN_DIRS` (caminho 2). Os arquivos `.claude/handoff-*.md` ficam

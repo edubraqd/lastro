@@ -1,7 +1,16 @@
 export type Armed = { cwd: string; at: number; handoff?: string }
 
+// Clear pedido e ainda nao feito. `fase`: 'fila' espera o turno em curso
+// acabar para pedir o handoff; 'gravando' espera o turno que grava.
+export type Pendente = { seguir: boolean; fase: 'fila' | 'gravando' }
+
 declare module 'claude-code' {
   interface PluginState {
-    'clear-segue': { isArmed: boolean; isStale: boolean; isUpdating: boolean }
+    'clear-segue': {
+      isArmed: boolean
+      isStale: boolean
+      pendente: Pendente | null
+      obras: number[]
+    }
   }
 }
