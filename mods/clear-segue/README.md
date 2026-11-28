@@ -4,7 +4,7 @@ Um botão acima da caixa de mensagem do Claude Code. Um clique faz as três
 coisas que você faria à mão quando a conversa fica longa: manda o Claude anotar
 onde parou, limpa a conversa e manda continuar.
 
-![A faixa com os botões Clear + Segue e Só clear](docs/botao-padrao.png)
+![A faixa com os botões Clear + Segue e Só clear, o estado do handoff e o contexto](docs/botao-padrao.png)
 
 ## Por que usar
 
@@ -50,7 +50,7 @@ editar arquivo e rodar comando, sim.
 
 ### Depois do "Só clear"
 
-![Faixa com o botão Segue](docs/botao-segue.png)
+![Faixa com os botões Segue e Descartar](docs/botao-segue.png)
 
 O **Segue** aparece só na conversa que nasceu daquele `/clear`, não em outra
 conversa aberta na mesma pasta, e vale por 30 minutos. Ele some se você digitar
@@ -66,10 +66,10 @@ você escolhe:
 O `/clear` automático também é cancelado se você interromper o Claude enquanto
 ele grava.
 
-> A primeira imagem é um print do aplicativo. As outras três foram desenhadas
-> sobre esse print, com os rótulos exatos do código, porque esses estados duram
-> poucos segundos na tela. As imagens são de antes do estado do handoff e do
-> contexto ao lado dos botões, e do botão Descartar.
+> A primeira imagem é um print do aplicativo (28/11/2026). As outras três foram
+> desenhadas sobre um print, com os rótulos exatos do código, porque esses
+> estados duram poucos segundos na tela. O botão Descartar foi desenhado com a
+> fonte e as medidas do Só clear.
 
 ## Instalar
 

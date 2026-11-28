@@ -76,7 +76,7 @@ them by hand for a clean slate. See what would change first: `--dry-run`.
 
 ## Clear + Segue button
 
-![Band with the Clear + Segue and Só clear buttons](mods/clear-segue/docs/botao-padrao.png)
+![Band with the Clear + Segue and Só clear buttons, handoff state and context](mods/clear-segue/docs/botao-padrao.png)
 
 A button above the message box: one click writes the handoff, runs `/clear` and
 sends "segue" (carry on). It works without the rest of Lastro. At the Claude
