@@ -22,6 +22,12 @@ const ctx = atom({ plugin: 'clear-segue', key: 'ctx' } as const, null as number 
 // a compactacao automatica medem contra o limite de compactacao (400k). Medido
 // 05/12: mod 11% x painel 29%, e o alerta de 80% nunca chegava. O limite vem
 // do breakdown "summary" (estimativa local), lido uma vez por janela.
+// Fim do ultimo turno da conversa principal e se o cache ja esfriou.
+const respondeu = atom(
+  { plugin: 'clear-segue', key: 'respondeu' } as const,
+  null as number | null,
+)
+const frio = atom({ plugin: 'clear-segue', key: 'frio' } as const, false)
 const limite = atom(
   { plugin: 'clear-segue', key: 'limite' } as const,
   null as { window: number; raw: number } | null,
@@ -37,6 +43,14 @@ const NASCEU_MS = 2 * 60 * 1000
 const FOLGA_MS = 5000
 // Contexto a partir do qual o numero fica em cor de alerta.
 const CTX_ALERTA = 80
+// O cache do historico vive 1h (TTL do balde principal) desde a ultima
+// chamada. Passado isso, a proxima mensagem regrava o contexto inteiro a preco
+// de escrita (2x a entrada); o clear regrava so o piso da sessao nova (~68k,
+// mediana medida em 05/12). 55 min deixa folga para o clique sair a tempo.
+const FRIO_MS = 55 * 60 * 1000
+// Abaixo disto (100k de 400k) o clear quase nao economiza: o piso e parecido.
+// Numero meu, nao medido.
+const CTX_FRIO = 25
 // Chamadas que nao mudam a arvore nem o que o handoff deveria contar.
 const NAO_E_OBRA =
   /^(Read|Grep|Glob|ToolSearch|Skill|ReadNotifications|AskUserQuestion)$|^mcp__ccd_/
@@ -143,6 +157,7 @@ async function limpar(
 
     await update($, obras, () => [])
     await update($, ctx, () => null)
+    await update($, frio, () => false)
 
     if (!seguir) return
 
@@ -252,7 +267,15 @@ async function indicador($: EngineInterface) {
         ? 'handoff em dia'
         : `handoff defasado (${hd.depois})`
 
-  return { estado, pct, alerta: pct !== undefined && pct >= CTX_ALERTA }
+  const esfriou =
+    (await read($, frio)) && pct !== undefined && pct >= CTX_FRIO
+
+  return {
+    estado,
+    pct,
+    frio: esfriou,
+    alerta: esfriou || (pct !== undefined && pct >= CTX_ALERTA),
+  }
 }
 
 export const register: Register = on => {
@@ -302,11 +325,23 @@ export const register: Register = on => {
       (await read($, isArmed)) || (await lerArmado($)) !== undefined
 
     if (!e.command && armado) await desarmar($)
+    if (!e.command) await update($, frio, () => false)
 
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
+    // Cada turno da conversa principal reaquece o cache; o ultimo marca a hora.
+    if (e.agentId === undefined) {
+      const t = await $.clock.now()
+
+      await update($, respondeu, () => t)
+      await update($, frio, () => false)
+      $.clock.after(FRIO_MS, async () => {
+        if ((await read($, respondeu)) === t) await update($, frio, () => true)
+      })
+    }
+
     const p = await read($, pendente)
 
     if (p === null || e.agentId !== undefined) return next(e)
@@ -438,6 +473,9 @@ export const register: Register = on => {
           label="Só clear"
           onPress={() => pedirClear($, false, trabalhando)}
         />
+        {ind?.frio ? (
+          <Text color="text-warning">{' cache frio: clear sai mais barato ·'}</Text>
+        ) : null}
         {ind === undefined ? null : <Text dimColor>{` ${ind.estado}`}</Text>}
         {ind?.pct === undefined ? null : ind.alerta ? (
           <Text color="text-warning">{` · ctx ${ind.pct}%`}</Text>
@@ -454,15 +492,15 @@ export const register: Register = on => {
     if (e.surface !== 'desktop') return next(e)
 
     const { Box, Text } = $.ui.resolve(e)
-    const { estado, pct, alerta } = await indicador($)
+    const { estado, pct, alerta, frio: f } = await indicador($)
     const c = pct === undefined ? '' : `ctx ${pct}%`
-    const longo = c === '' ? estado : `${estado} · ${c}`
-    const txt =
-      longo.length <= e.props.maxColumns
-        ? longo
-        : c !== '' && c.length <= e.props.maxColumns
-          ? c
-          : undefined
+    // Do mais completo ao mais curto; o aviso de cache frio fica ate o fim.
+    const opcoes = [
+      [f ? 'cache frio' : '', estado, c],
+      [f ? 'cache frio' : '', c],
+      [f ? 'cache frio' : c],
+    ].map(ps => ps.filter(x => x !== '').join(' · '))
+    const txt = opcoes.find(o => o !== '' && o.length <= e.props.maxColumns)
 
     if (txt === undefined) return next(e)
 

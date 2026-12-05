@@ -575,3 +575,42 @@ test('no app o estado sai da faixa e vai para a calha; no terminal fica na faixa
   expect(JSON.stringify(await ui4.drawn())).toContain('handoff em dia')
   await ui4.unmount()
 })
+
+test('parado ~1h com contexto grande: cache frio, e o clear sai mais barato', async ($, on) => {
+  const w = mundo(on, { inicio: T0, pct: 45 })
+
+  await $.turn.complete(fim())
+  await w.clock.advance(54 * 60 * 1000)
+  let ui = await $.ui.mount(BESIDE)
+  expect(JSON.stringify(await ui.drawn())).not.toContain('cache frio')
+  await ui.unmount()
+
+  await w.clock.advance(2 * 60 * 1000)
+  ui = await $.ui.mount(BESIDE)
+  let t = JSON.stringify(await ui.drawn())
+  expect(t).toContain('cache frio')
+  expect(t).toContain('text-warning')
+  await ui.unmount()
+
+  // No terminal o aviso fica na faixa, ao lado dos botoes.
+  const term = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(JSON.stringify(await term.drawn())).toContain('cache frio')
+  await term.unmount()
+
+  // Um turno novo esquenta o cache de novo.
+  await $.turn.complete(fim())
+  ui = await $.ui.mount(BESIDE)
+  t = JSON.stringify(await ui.drawn())
+  expect(t).not.toContain('cache frio')
+  await ui.unmount()
+})
+
+test('cache frio com contexto pequeno nao avisa: o clear nao economiza', async ($, on) => {
+  const w = mundo(on, { inicio: T0, pct: 15 })
+
+  await $.turn.complete(fim())
+  await w.clock.advance(60 * 60 * 1000)
+  const ui = await $.ui.mount(BESIDE)
+  expect(JSON.stringify(await ui.drawn())).not.toContain('cache frio')
+  await ui.unmount()
+})

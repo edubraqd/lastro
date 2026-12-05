@@ -14,6 +14,8 @@ declare module 'claude-code' {
       obras: number[]
       ctx: number | null
       limite: { window: number; raw: number } | null
+      respondeu: number | null
+      frio: boolean
     }
   }
 }

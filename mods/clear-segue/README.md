@@ -28,6 +28,12 @@ fica na cor de alerta. Os dois se atualizam a cada chamada de ferramenta. No
 aplicativo de desktop esse texto fica na calha ao lado da caixa de mensagem
 (sem espaço, só o `ctx`); no terminal e no VS Code, ao lado dos botões.
 
+**Cache frio.** O cache do histórico dura 1 h desde a última chamada. Depois de
+55 min sem turno novo, com o contexto em 25% ou mais, aparece `cache frio` em cor
+de alerta: a próxima mensagem regravaria o contexto inteiro a preço de escrita,
+e o clear regrava só o piso da sessão nova (~68k). Qualquer turno ou prompt novo
+apaga o aviso.
+
 ### Clicou com o Claude trabalhando
 
 O clique não interrompe nada: a faixa passa a mostrar
