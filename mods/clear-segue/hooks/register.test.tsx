@@ -64,13 +64,20 @@ function mundo(
 
     return { value: undefined }
   })
-  on('session.usage', () => {
+  // Janela do modelo de 1M e compactacao em 400k, como no app em 05/12: o
+  // pct do mundo e o do limite de compactacao.
+  on('session.usage', (_: unknown, e: any) => {
     if (w.inicio === undefined) throw new Error('sem usage')
 
     return {
       value: {
         startedAt: w.inicio,
-        context: { window: 200_000, percent: w.pct },
+        context: {
+          window: 1_000_000,
+          tokens: w.pct === undefined ? undefined : w.pct * 4_000,
+          percent: w.pct === undefined ? undefined : Math.round(w.pct * 0.4),
+          breakdown: e?.breakdown === undefined ? undefined : { rawMaxTokens: 400_000 },
+        },
         rateLimits: [],
       },
     }
@@ -490,12 +497,16 @@ test('ctx chega depois de montada: a faixa redesenha pelo session.measure', asyn
   const ui = await $.ui.mount(BESIDE)
   expect(JSON.stringify(await ui.drawn())).not.toContain('ctx')
 
+  // O percent do core e sobre a janela de 1M (11%); o painel do app e a
+  // compactacao medem contra 400k (29%). Medido 05/12.
   await $.session.measure({
-    context: { window: 200_000, tokens: 84_000, percent: 42 },
+    context: { window: 1_000_000, tokens: 114_900, percent: 11 },
     rateLimits: [],
     changed: ['context'],
   } as any)
-  expect(JSON.stringify(await ui.drawn())).toContain('ctx 42%')
+  const t = JSON.stringify(await ui.drawn())
+  expect(t).toContain('ctx 29%')
+  expect(t).not.toContain('ctx 11%')
   await ui.unmount()
 })
 

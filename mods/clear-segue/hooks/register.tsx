@@ -18,6 +18,14 @@ const obras = atom({ plugin: 'clear-segue', key: 'obras' } as const, [] as numbe
 // nao redesenha a faixa e vem sem percent logo depois do clear (medido 28/11:
 // a faixa nunca mostrou o ctx no app).
 const ctx = atom({ plugin: 'clear-segue', key: 'ctx' } as const, null as number | null)
+// O percent do core e sobre a janela do modelo (1M no Opus); o painel do app e
+// a compactacao automatica medem contra o limite de compactacao (400k). Medido
+// 05/12: mod 11% x painel 29%, e o alerta de 80% nunca chegava. O limite vem
+// do breakdown "summary" (estimativa local), lido uma vez por janela.
+const limite = atom(
+  { plugin: 'clear-segue', key: 'limite' } as const,
+  null as { window: number; raw: number } | null,
+)
 
 // O /clear pode derrubar o processo: o "armado" mora no $.store, por pasta.
 const KEY = 'armed'
@@ -202,13 +210,39 @@ export function amarrar(
   return { ...a, sid: id }
 }
 
+// Ocupado sobre o limite de compactacao; sem ele, sobre a janela do modelo.
+async function pctCompactacao(
+  $: EngineInterface,
+  c: { tokens?: number; window: number; percent?: number },
+  guardar: boolean,
+): Promise<number | undefined> {
+  if (c.tokens === undefined) return c.percent
+
+  let l = await read($, limite)
+
+  if (l === null || l.window !== c.window) {
+    const raw = await $.session.usage({ breakdown: 'summary' }).then(
+      u => u.context.breakdown?.rawMaxTokens,
+      () => undefined,
+    )
+
+    if (raw === undefined) return c.percent
+
+    l = { window: c.window, raw }
+    // O desenho e puro: so o session.measure grava o limite.
+    if (guardar) await update($, limite, () => l)
+  }
+
+  return Math.round((c.tokens / l.raw) * 100)
+}
+
 // O estado do handoff e o contexto ocupado, em texto.
 async function indicador($: EngineInterface) {
   const hd = await handoff($)
   const pct =
     (await read($, ctx)) ??
     (await $.session.usage().then(
-      u => u.context.percent,
+      u => pctCompactacao($, u.context, false),
       () => undefined,
     ))
   const estado =
@@ -255,7 +289,7 @@ export const register: Register = on => {
   })
 
   on('session.measure', async ($, e, next) => {
-    const pct = e.context.percent ?? null
+    const pct = (await pctCompactacao($, e.context, true)) ?? null
 
     if (pct !== (await read($, ctx))) await update($, ctx, () => pct)
 

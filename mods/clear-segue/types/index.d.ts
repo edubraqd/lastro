@@ -13,6 +13,7 @@ declare module 'claude-code' {
       pendente: Pendente | null
       obras: number[]
       ctx: number | null
+      limite: { window: number; raw: number } | null
     }
   }
 }

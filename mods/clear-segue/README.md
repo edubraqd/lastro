@@ -23,7 +23,7 @@ começa por ela.
 
 O mod também diz como está o handoff (`handoff em dia`,
 `handoff defasado (N)`, com N chamadas feitas depois dele, ou `sem handoff`)
-e quanto do contexto a conversa já ocupa (`ctx 62%`). A partir de 80% o número
+e quanto do contexto a conversa já ocupa, medido contra o limite de compactação como no painel do app (`ctx 62%`). A partir de 80% o número
 fica na cor de alerta. Os dois se atualizam a cada chamada de ferramenta. No
 aplicativo de desktop esse texto fica na calha ao lado da caixa de mensagem
 (sem espaço, só o `ctx`); no terminal e no VS Code, ao lado dos botões.
