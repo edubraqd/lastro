@@ -21,10 +21,12 @@ começa por ela.
 | **Clear + Segue** | Confere o handoff, roda o `/clear` e envia o `segue` sozinho. Você não digita nada. |
 | **Só clear** | Confere o handoff e roda o `/clear`. A faixa passa a mostrar **Segue**, para você mandar quando quiser. Serve para limpar e pedir outra coisa. |
 
-Ao lado dos botões a faixa diz como está o handoff (`handoff em dia`,
+O mod também diz como está o handoff (`handoff em dia`,
 `handoff defasado (N)`, com N chamadas feitas depois dele, ou `sem handoff`)
 e quanto do contexto a conversa já ocupa (`ctx 62%`). A partir de 80% o número
-fica na cor de alerta. Os dois se atualizam a cada chamada de ferramenta.
+fica na cor de alerta. Os dois se atualizam a cada chamada de ferramenta. No
+aplicativo de desktop esse texto fica na calha ao lado da caixa de mensagem
+(sem espaço, só o `ctx`); no terminal e no VS Code, ao lado dos botões.
 
 ### Clicou com o Claude trabalhando
 
@@ -127,6 +129,8 @@ Lastro avisa quando a conversa está grande o bastante para valer o clique.
 - Testado no aplicativo de desktop no Windows. No terminal e no VS Code o motor
   é o mesmo, mas ninguém clicou lá ainda.
 - A faixa só aparece em conversa aberta depois da instalação.
+- Precisa do Claude Code 2.1.335 ou mais novo (`session.load` e a calha
+  `BesidePrompt`). Numa versão anterior o mod não carrega.
 - O botão procura o handoff na raiz do projeto. Projeto aberto numa subpasta
   tem o handoff nessa subpasta.
 
@@ -139,11 +143,14 @@ claude plugin validate mods/clear-segue
 claude plugin test mods/clear-segue
 ```
 
-São 19 testes dos caminhos do botão (`hooks/register.test.tsx`), rodando contra
+São 24 testes dos caminhos do botão (`hooks/register.test.tsx`), rodando contra
 o motor do Claude Code com relógio, disco e armazenamento falsos. Eles não
-cobrem o `/clear` real nem a pintura da faixa. A regra de que o Segue vale só
-para a conversa nascida do `/clear` usa o `startedAt` de `$.session.usage()`;
-sem ele, volta à regra antiga (mesma pasta, 30 minutos).
+cobrem o `/clear` real nem a pintura da faixa. O Segue vale só para a conversa
+nascida do `/clear`: o hook `session.load` grava o id dela no armado. Se o
+processo cair antes disso, vale o `startedAt` de `$.session.usage()` (até 2 min
+depois de armar) e, sem ele, a regra antiga (mesma pasta, 30 minutos). O kit
+de teste não deixa um hook inventar o id que o `session.load` devolve, por isso
+a amarração é a função pura `amarrar`, testada direto.
 
 Desinstalar: `/plugin uninstall clear-segue` (caminho 1) ou tirar a pasta de
 `CLAUDE_CODE_PLUGIN_DIRS` (caminho 2). Os arquivos `.claude/handoff-*.md` ficam

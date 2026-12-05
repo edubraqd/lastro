@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { amarrar } from './register'
+
 const BAND = {
   plugin: 'clear-segue',
   surface: 'desktop',
@@ -13,6 +15,13 @@ const BAND = {
     scroll: { offset: 0, bodyRows: 3 },
     view: {},
   },
+} as const
+
+const BESIDE = {
+  plugin: 'clear-segue',
+  surface: 'desktop',
+  component: 'BesidePrompt',
+  props: { maxColumns: 40, floatRows: 0, floatColumns: 80, isWorking: false, view: {} },
 } as const
 
 const CWD = '/proj'
@@ -40,6 +49,7 @@ function mundo(
     toasts: [] as string[],
     store: new Map<string, unknown>(),
     clock: mock.clock(on, { now: T0 }),
+    id: 'abcdef12-0000-0000-0000-000000000000',
   }
 
   if (o.armed !== undefined) w.store.set('armed', o.armed)
@@ -67,7 +77,7 @@ function mundo(
   })
   on('session.root', () => ({ value: CWD }))
   on('session.cwd', () => ({ value: o.cwd ?? CWD }))
-  on('session.id', () => ({ value: 'abcdef12-0000-0000-0000-000000000000' }))
+  on('session.id', () => ({ value: w.id }))
   on('fs.stat', (_: unknown, e: any) => {
     // No Windows o motor entrega o caminho normalizado (C:\proj\...).
     expect(e.path.replace(/\\/g, '/').replace(/^[A-Z]:/, '')).toBe(
@@ -454,7 +464,7 @@ test('armado na pasta nao vaza para outra sessao aberta antes do clear', async (
 test('a faixa mostra o estado do handoff e o contexto', async ($, on) => {
   const w = mundo(on, { inicio: T0, pct: 85 })
 
-  const ui = await $.ui.mount(BAND)
+  const ui = await $.ui.mount(BESIDE)
   let t = JSON.stringify(await ui.drawn())
   expect(t).toContain('sem handoff')
   expect(t).toContain('ctx 85%')
@@ -465,7 +475,7 @@ test('a faixa mostra o estado do handoff e o contexto', async ($, on) => {
   w.pct = 40
   await w.clock.advance(60_000)
   await $.tool.call({ tool: 'Bash', command: 'ls' } as any)
-  const ui2 = await $.ui.mount(BAND)
+  const ui2 = await $.ui.mount(BESIDE)
   t = JSON.stringify(await ui2.drawn())
   expect(t).toContain('handoff defasado (1)')
   expect(t).not.toContain('text-warning')
@@ -477,7 +487,7 @@ test('ctx chega depois de montada: a faixa redesenha pelo session.measure', asyn
   mundo(on, { inicio: T0 })
   on('session.measure', (_: unknown, e: any) => ({ changed: e.changed }))
 
-  const ui = await $.ui.mount(BAND)
+  const ui = await $.ui.mount(BESIDE)
   expect(JSON.stringify(await ui.drawn())).not.toContain('ctx')
 
   await $.session.measure({
@@ -487,4 +497,70 @@ test('ctx chega depois de montada: a faixa redesenha pelo session.measure', asyn
   } as any)
   expect(JSON.stringify(await ui.drawn())).toContain('ctx 42%')
   await ui.unmount()
+})
+
+test('session.load amarra o armado ao id novo: so a sessao do clear ve o Segue', async ($, on) => {
+  const w = mundo(on, { mtime: T0 })
+
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'clear' })
+  await ui.unmount()
+  // O session.load do /clear real chama o amarrar com o id novo.
+  w.id = 'novo0000-0000-0000-0000-000000000000'
+  const novo = amarrar(w.store.get('armed') as any, w.id, w.clock.now())
+  expect(novo?.sid).toBe(w.id)
+  w.store.set('armed', novo)
+
+  const ui2 = await $.ui.mount(BAND)
+  expect(await chaves(ui2)).toEqual(['segue', 'descartar'])
+  await ui2.unmount()
+
+})
+
+test('armado amarrado a outro id: sessao da mesma pasta, dentro dos 2 min, nao ve o Segue', async ($, on) => {
+  const w = mundo(on, {
+    mtime: T0,
+    armed: { cwd: CWD, at: T0, handoff: REL, sid: 'novo0000-0000-0000-0000-000000000000' },
+    inicio: T0 + 50,
+  })
+
+  const ui = await $.ui.mount(BAND)
+  expect(await chaves(ui)).toEqual(['clear-segue', 'clear'])
+  await ui.unmount()
+
+  w.id = 'novo0000-0000-0000-0000-000000000000'
+  const ui2 = await $.ui.mount(BAND)
+  expect(await chaves(ui2)).toEqual(['segue', 'descartar'])
+  await ui2.unmount()
+})
+
+test('armado vencido (2 min) ou ja amarrado nao ganha outro id', () => {
+  const a = { cwd: CWD, at: T0, handoff: REL }
+
+  expect(amarrar(a, 'x', T0 + 3 * 60 * 1000)).toBeUndefined()
+  expect(amarrar({ ...a, sid: 'primeiro' }, 'segundo', T0)).toBeUndefined()
+  expect(amarrar(undefined, 'x', T0)).toBeUndefined()
+  expect(amarrar(a, 'x', T0 + 1000)?.sid).toBe('x')
+})
+
+test('no app o estado sai da faixa e vai para a calha; no terminal fica na faixa', async ($, on) => {
+  mundo(on, { mtime: T0, inicio: T0, pct: 30 })
+
+  const ui = await $.ui.mount(BAND)
+  expect(JSON.stringify(await ui.drawn())).not.toContain('handoff em dia')
+  await ui.unmount()
+
+  const ui2 = await $.ui.mount(BESIDE)
+  expect(JSON.stringify(await ui2.drawn())).toContain('handoff em dia · ctx 30%')
+  await ui2.unmount()
+
+  const ui3 = await $.ui.mount({ ...BESIDE, props: { ...BESIDE.props, maxColumns: 8 } })
+  const t3 = JSON.stringify(await ui3.drawn())
+  expect(t3).toContain('ctx 30%')
+  expect(t3).not.toContain('handoff')
+  await ui3.unmount()
+
+  const ui4 = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(JSON.stringify(await ui4.drawn())).toContain('handoff em dia')
+  await ui4.unmount()
 })

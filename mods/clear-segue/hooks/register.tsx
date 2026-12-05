@@ -46,12 +46,16 @@ async function lerArmado($: EngineInterface): Promise<Armed | undefined> {
   if (a === undefined || a.cwd !== (await pasta($))) return undefined
   if ((await $.clock.now()) - a.at >= VALIDADE_MS) return undefined
 
+  // Com o id da sessao que nasceu do clear (session.load), so ela ve o Segue.
+  if (a.sid !== undefined) return a.sid === (await $.session.id()) ? a : undefined
+
   const ini = await $.session.usage().then(
     u => u.startedAt,
     () => undefined,
   )
 
-  // Sem o marco, fica a regra antiga (pasta + 30 min).
+  // Sem id (o processo caiu antes do session.load), vale o startedAt; sem
+  // ele, a regra antiga (pasta + 30 min).
   if (ini === undefined) return a
 
   return ini >= a.at - 1000 && ini - a.at < NASCEU_MS ? a : undefined
@@ -183,6 +187,40 @@ async function pedirClear(
   })
 }
 
+// O armado recente (ate 2 min) ganha o id da sessao que nasceu do clear;
+// undefined quando nao muda. Pura e exportada para o teste: o kit nao deixa
+// um hook de teste inventar o { id } que so o core do session.load devolve.
+export function amarrar(
+  a: Armed | undefined,
+  id: string,
+  agora: number,
+): Armed | undefined {
+  if (a === undefined || a.sid !== undefined || agora - a.at >= NASCEU_MS) {
+    return undefined
+  }
+
+  return { ...a, sid: id }
+}
+
+// O estado do handoff e o contexto ocupado, em texto.
+async function indicador($: EngineInterface) {
+  const hd = await handoff($)
+  const pct =
+    (await read($, ctx)) ??
+    (await $.session.usage().then(
+      u => u.context.percent,
+      () => undefined,
+    ))
+  const estado =
+    hd === undefined
+      ? 'sem handoff'
+      : hd.depois === 0
+        ? 'handoff em dia'
+        : `handoff defasado (${hd.depois})`
+
+  return { estado, pct, alerta: pct !== undefined && pct >= CTX_ALERTA }
+}
+
 export const register: Register = on => {
   // Handoff mais velho que a ultima obra nao viu o trabalho feito depois dele.
   on('tool.call', async ($, e, next) => {
@@ -191,6 +229,26 @@ export const register: Register = on => {
     if (!NAO_E_OBRA.test(e.tool)) {
       const t = await $.clock.now()
       await update($, obras, os => [...os.slice(-199), t])
+    }
+
+    return r
+  })
+
+  // O /clear troca a conversa: o id novo amarra o armado a sessao que nasceu
+  // dele (antes era a janela de 2 min do startedAt, que vazava para outra
+  // sessao da mesma pasta aberta logo depois).
+  on('session.load', async ($, e, next) => {
+    const r = await next(e)
+
+    // So o clear ({ messages: [] }); resume, branch e rewind nao.
+    if (r.id !== undefined && e.id === undefined && !e.messages?.length) {
+      const novo = amarrar(
+        (await $.store.get(KEY)) as Armed | undefined,
+        r.id,
+        await $.clock.now(),
+      )
+
+      if (novo !== undefined) await $.store.set(KEY, novo)
     }
 
     return r
@@ -329,21 +387,9 @@ export const register: Register = on => {
       )
     }
 
-    // Ao lado dos botoes: o estado do handoff e o contexto ocupado.
-    const hd = await handoff($)
-    const pct =
-      (await read($, ctx)) ??
-      (await $.session.usage().then(
-        u => u.context.percent,
-        () => undefined,
-      ))
-    const estado =
-      hd === undefined
-        ? 'sem handoff'
-        : hd.depois === 0
-          ? 'handoff em dia'
-          : `handoff defasado (${hd.depois})`
-    const alerta = pct !== undefined && pct >= CTX_ALERTA
+    // No app o estado vai para a calha ao lado da caixa (BesidePrompt); fora
+    // dele fica ao lado dos botoes.
+    const ind = e.surface === 'desktop' ? undefined : await indicador($)
 
     return (
       <Box>
@@ -358,11 +404,40 @@ export const register: Register = on => {
           label="Só clear"
           onPress={() => pedirClear($, false, trabalhando)}
         />
-        <Text dimColor>{` ${estado}`}</Text>
-        {pct === undefined ? null : alerta ? (
-          <Text color="text-warning">{` · ctx ${pct}%`}</Text>
+        {ind === undefined ? null : <Text dimColor>{` ${ind.estado}`}</Text>}
+        {ind?.pct === undefined ? null : ind.alerta ? (
+          <Text color="text-warning">{` · ctx ${ind.pct}%`}</Text>
         ) : (
-          <Text dimColor>{` · ctx ${pct}%`}</Text>
+          <Text dimColor>{` · ctx ${ind.pct}%`}</Text>
+        )}
+      </Box>
+    )
+  })
+
+  // A calha ao lado da caixa de mensagem do app (API do 2.1.335): estado do
+  // handoff e ctx. Sem espaco, so o ctx; nem isso, nada.
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
+    if (e.surface !== 'desktop') return next(e)
+
+    const { Box, Text } = $.ui.resolve(e)
+    const { estado, pct, alerta } = await indicador($)
+    const c = pct === undefined ? '' : `ctx ${pct}%`
+    const longo = c === '' ? estado : `${estado} · ${c}`
+    const txt =
+      longo.length <= e.props.maxColumns
+        ? longo
+        : c !== '' && c.length <= e.props.maxColumns
+          ? c
+          : undefined
+
+    if (txt === undefined) return next(e)
+
+    return (
+      <Box>
+        {alerta ? (
+          <Text color="text-warning">{txt}</Text>
+        ) : (
+          <Text dimColor>{txt}</Text>
         )}
       </Box>
     )
