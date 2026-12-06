@@ -48,6 +48,8 @@ function mundo(
     prompts: [] as string[],
     toasts: [] as string[],
     store: new Map<string, unknown>(),
+    // Arquivos fora de <pasta>/.claude: caminho normalizado -> mtime.
+    fora: new Map<string, number>(),
     clock: mock.clock(on, { now: T0 }),
     id: 'abcdef12-0000-0000-0000-000000000000',
   }
@@ -87,12 +89,11 @@ function mundo(
   on('session.id', () => ({ value: w.id }))
   on('fs.stat', (_: unknown, e: any) => {
     // No Windows o motor entrega o caminho normalizado (C:\proj\...).
-    expect(e.path.replace(/\\/g, '/').replace(/^[A-Z]:/, '')).toBe(
-      `${CWD}/${REL}`,
-    )
-    if (w.mtime === undefined) throw new Error('ENOENT')
+    const n = e.path.replace(/\\/g, '/').replace(/^[A-Z]:/, '')
+    const m = n === `${CWD}/${REL}` ? w.mtime : w.fora.get(n)
+    if (m === undefined) throw new Error('ENOENT')
 
-    return { value: { kind: 'file', size: 10, mtimeMs: w.mtime, isLink: false } }
+    return { value: { kind: 'file', size: 10, mtimeMs: m, isLink: false } }
   })
   on('command.run', (_: unknown, e: any) => {
     if (o.clearFalha) throw new Error('nao rodou')
@@ -116,10 +117,10 @@ function mundo(
   return w
 }
 
-const fim = (reason: 'answer' | 'aborted' = 'answer') =>
+const fim = (reason: 'answer' | 'aborted' = 'answer', answer = '') =>
   ({
     reason,
-    answer: '',
+    answer,
     durationMs: 1,
     isAborted: reason === 'aborted',
     turnId: 't1',
@@ -613,4 +614,57 @@ test('cache frio com contexto pequeno nao avisa: o clear nao economiza', async (
   const ui = await $.ui.mount(BESIDE)
   expect(JSON.stringify(await ui.drawn())).not.toContain('cache frio')
   await ui.unmount()
+})
+
+// Medido 05/12 numa sessao lateral: um hook barrou a escrita em <pasta>/.claude
+// e o modelo gravou o handoff em side-session-notes; a faixa dizia "sem
+// handoff" e o clear seria cancelado.
+test('handoff gravado fora de .claude: o Write mostra onde, e o segue leva o caminho inteiro', async ($, on) => {
+  const w = mundo(on, {})
+
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'clear-segue' })
+  await ui.unmount()
+  expect(w.prompts[0]).toContain('onde puder')
+
+  const fora = '/notas/local_49b3/handoff-abcdef12.md'
+  await $.tool.call({ tool: 'Write', file_path: fora, content: '' } as any)
+  w.fora.set(fora, w.clock.now())
+  await $.turn.complete(fim())
+  await w.clock.advance(300)
+
+  expect(w.cmds).toEqual(['clear'])
+  expect(w.prompts[1]).toContain(`segue pelo handoff ${fora}`)
+})
+
+test('handoff fora de .claude so citado na resposta: o clear acha pelo texto', async ($, on) => {
+  const w = mundo(on, {})
+
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'clear-segue' })
+  await ui.unmount()
+
+  const win = 'C:\\notas\\local_49b3\\handoff-abcdef12.md'
+  w.fora.set('/notas/local_49b3/handoff-abcdef12.md', w.clock.now())
+  await $.turn.complete(
+    fim('answer', `O handoff ja esta salvo:\n\n[${win}](${win})\n\nnada mudou.`),
+  )
+  await w.clock.advance(300)
+
+  expect(w.cmds).toEqual(['clear'])
+  expect(w.prompts[1]).toContain(`segue pelo handoff ${win}`)
+})
+
+test('handoff de outra sessao citado na resposta nao conta', async ($, on) => {
+  const w = mundo(on, {})
+
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'clear-segue' })
+  await ui.unmount()
+
+  w.fora.set('/notas/handoff-99999999.md', w.clock.now())
+  await $.turn.complete(fim('answer', 'salvo em /notas/handoff-99999999.md'))
+  await w.clock.advance(300)
+
+  expect(w.cmds).toEqual([])
 })

@@ -34,6 +34,14 @@ de alerta: a próxima mensagem regravaria o contexto inteiro a preço de escrita
 e o clear regrava só o piso da sessão nova (~68k). Qualquer turno ou prompt novo
 apaga o aviso.
 
+### Handoff fora de `.claude`
+
+Se um hook barra a escrita em `<pasta>/.claude` (sessão lateral que só
+compartilha a pasta, por exemplo), o pedido de handoff manda gravar o mesmo nome
+onde der e escrever o caminho inteiro na resposta. O mod acha o arquivo pelo
+`file_path` do Write/Edit ou pelo caminho citado na resposta (só com o id desta
+sessão), confere a data e manda o `segue` com o caminho inteiro.
+
 ### Clicou com o Claude trabalhando
 
 O clique não interrompe nada: a faixa passa a mostrar

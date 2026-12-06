@@ -28,6 +28,14 @@ const respondeu = atom(
   null as number | null,
 )
 const frio = atom({ plugin: 'clear-segue', key: 'frio' } as const, false)
+// Onde o handoff desta sessao foi parar quando nao coube em <pasta>/.claude:
+// um hook pode barrar a pasta (sessao lateral que so compartilha a pasta,
+// medido 05/12), e o modelo grava em outro lugar. Vem do file_path de um
+// Write/Edit ou do caminho citado na resposta.
+const gravado = atom(
+  { plugin: 'clear-segue', key: 'gravado' } as const,
+  null as string | null,
+)
 const limite = atom(
   { plugin: 'clear-segue', key: 'limite' } as const,
   null as { window: number; raw: number } | null,
@@ -87,26 +95,50 @@ async function relHandoff($: EngineInterface): Promise<string> {
   return `.claude/handoff-${(await $.session.id()).slice(0, 8)}.md`
 }
 
+// Caminho de um handoff-<8 do id>.md desta sessao num texto ou file_path.
+function achaHandoff(texto: string, id8: string): string | undefined {
+  const nome = `handoff-${id8}\\.md`
+  const re = new RegExp(
+    `(?:[A-Za-z]:)?[\\\\/][^\\s\`'"()<>\\[\\]]*[\\\\/]${nome}`,
+  )
+
+  return texto.match(re)?.[0]
+}
+
 // O handoff desta sessao: <pasta>/.claude/handoff-<8 do id>.md, como o
-// context-guard do Lastro escreve. Devolve o caminho relativo e quantas
-// chamadas de obra houve depois da ultima escrita, ou undefined.
+// context-guard do Lastro escreve, ou onde ele foi gravado (gravado). Devolve
+// o caminho (relativo na pasta, inteiro fora dela) e quantas chamadas de obra
+// houve depois da ultima escrita, ou undefined. Vence o mais novo.
 async function handoff(
   $: EngineInterface,
 ): Promise<{ rel: string; depois: number } | undefined> {
   const rel = await relHandoff($)
   const raiz = await pasta($)
   const cwd = await $.session.cwd()
-  const st =
-    (await $.fs.stat(`${raiz}/${rel}`).catch(() => undefined)) ??
-    (cwd === raiz
-      ? undefined
-      : await $.fs.stat(`${cwd}/${rel}`).catch(() => undefined))
+  const fora = await read($, gravado)
+  const nome = rel.slice(rel.lastIndexOf('/') + 1)
+  const opcoes: [string, string][] = [[`${raiz}/${rel}`, rel]]
 
-  if (st === undefined || st.kind !== 'file') return undefined
+  if (cwd !== raiz) opcoes.push([`${cwd}/${rel}`, rel])
+  if (fora !== null && fora.endsWith(nome)) opcoes.push([fora, fora])
 
-  const corte = st.mtimeMs + FOLGA_MS
+  let achou: { rel: string; mtime: number } | undefined
 
-  return { rel, depois: (await read($, obras)).filter(t => t > corte).length }
+  for (const [abs, mostra] of opcoes) {
+    const st = await $.fs.stat(abs).catch(() => undefined)
+
+    if (st?.kind === 'file' && (achou === undefined || st.mtimeMs > achou.mtime))
+      achou = { rel: mostra, mtime: st.mtimeMs }
+  }
+
+  if (achou === undefined) return undefined
+
+  const corte = achou.mtime + FOLGA_MS
+
+  return {
+    rel: achou.rel,
+    depois: (await read($, obras)).filter(t => t > corte).length,
+  }
 }
 
 // O SessionStart do Lastro ja injeta o handoff na sessao nova: nao mandar
@@ -205,7 +237,7 @@ async function pedirClear(
       : `Handoff defasado (${hd.depois} chamada(s) depois dele): atualizando antes do clear`,
   )
   void $.prompt.submit({
-    text: `${hd === undefined ? 'escreva' : 'atualize'} o handoff desta sessao em ${abs} com o estado atual (feito com prova, pendente em ordem, o que foi tentado e descartado, proxima acao segura) e pare: nenhuma outra ferramenta depois de gravar, sem wrap_up. O clear vem sozinho em seguida`,
+    text: `${hd === undefined ? 'escreva' : 'atualize'} o handoff desta sessao em ${abs} com o estado atual (feito com prova, pendente em ordem, o que foi tentado e descartado, proxima acao segura) e pare: nenhuma outra ferramenta depois de gravar, sem wrap_up. Se essa pasta estiver bloqueada, nao contorne: grave o mesmo nome (${abs.slice(abs.lastIndexOf('/') + 1)}) onde puder e escreva o caminho inteiro na resposta. O clear vem sozinho em seguida`,
     asUser: true,
   })
 }
@@ -282,6 +314,15 @@ export const register: Register = on => {
   // Handoff mais velho que a ultima obra nao viu o trabalho feito depois dele.
   on('tool.call', async ($, e, next) => {
     const r = await next(e)
+    const alvo = (e as { file_path?: unknown }).file_path
+
+    if (typeof alvo === 'string') {
+      const id8 = (await $.session.id()).slice(0, 8)
+      const p = achaHandoff(alvo, id8)
+
+      if (p !== undefined && !p.replace(/\\/g, '/').endsWith(`/.claude/handoff-${id8}.md`))
+        await update($, gravado, () => p)
+    }
 
     if (!NAO_E_OBRA.test(e.tool)) {
       const t = await $.clock.now()
@@ -333,6 +374,12 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     // Cada turno da conversa principal reaquece o cache; o ultimo marca a hora.
     if (e.agentId === undefined) {
+      // A resposta pode citar onde o handoff foi parar (gravado antes de o mod
+      // carregar, ou por ferramenta sem file_path).
+      const p = achaHandoff(e.answer ?? '', (await $.session.id()).slice(0, 8))
+
+      if (p !== undefined) await update($, gravado, () => p)
+
       const t = await $.clock.now()
 
       await update($, respondeu, () => t)

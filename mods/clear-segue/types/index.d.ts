@@ -16,6 +16,7 @@ declare module 'claude-code' {
       limite: { window: number; raw: number } | null
       respondeu: number | null
       frio: boolean
+      gravado: string | null
     }
   }
 }
