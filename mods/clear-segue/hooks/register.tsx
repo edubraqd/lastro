@@ -95,14 +95,20 @@ async function relHandoff($: EngineInterface): Promise<string> {
   return `.claude/handoff-${(await $.session.id()).slice(0, 8)}.md`
 }
 
-// Caminho de um handoff-<8 do id>.md desta sessao num texto ou file_path.
+// Caminho de um handoff-<8 do id>.md desta sessao citado num texto. Com letra de
+// unidade o caminho pode ter espaco (medido 09/12: "12 - Relatorio ..." saia
+// cortado e o clear era cancelado); o ":" proibido no meio impede juntar dois
+// caminhos da mesma linha. Sem unidade, o espaco ainda separa.
 function achaHandoff(texto: string, id8: string): string | undefined {
   const nome = `handoff-${id8}\\.md`
-  const re = new RegExp(
-    `(?:[A-Za-z]:)?[\\\\/][^\\s\`'"()<>\\[\\]]*[\\\\/]${nome}`,
+  const win = new RegExp(
+    `(?<![A-Za-z])[A-Za-z]:[\\\\/](?:[^\\r\\n:*?"<>|\`]*[\\\\/])?${nome}`,
+  )
+  const posix = new RegExp(
+    `(?<![^\\s\`'"(<\\[])/(?:[^\\s\`'"()<>\\[\\]]*/)?${nome}`,
   )
 
-  return texto.match(re)?.[0]
+  return (texto.match(win) ?? texto.match(posix))?.[0]
 }
 
 // O handoff desta sessao: <pasta>/.claude/handoff-<8 do id>.md, como o
@@ -318,10 +324,14 @@ export const register: Register = on => {
 
     if (typeof alvo === 'string') {
       const id8 = (await $.session.id()).slice(0, 8)
-      const p = achaHandoff(alvo, id8)
+      const p = alvo.replace(/\\/g, '/')
 
-      if (p !== undefined && !p.replace(/\\/g, '/').endsWith(`/.claude/handoff-${id8}.md`))
-        await update($, gravado, () => p)
+      // O file_path ja e o caminho inteiro: nada a recortar.
+      if (
+        p.endsWith(`/handoff-${id8}.md`) &&
+        !p.endsWith(`/.claude/handoff-${id8}.md`)
+      )
+        await update($, gravado, () => alvo)
     }
 
     if (!NAO_E_OBRA.test(e.tool)) {
@@ -378,7 +388,12 @@ export const register: Register = on => {
       // carregar, ou por ferramenta sem file_path).
       const p = achaHandoff(e.answer ?? '', (await $.session.id()).slice(0, 8))
 
-      if (p !== undefined) await update($, gravado, () => p)
+      // So se existe: um caminho mal citado nao apaga o que o Write mostrou.
+      if (p !== undefined) {
+        const st = await $.fs.stat(p).catch(() => undefined)
+
+        if (st?.kind === 'file') await update($, gravado, () => p)
+      }
 
       const t = await $.clock.now()
 

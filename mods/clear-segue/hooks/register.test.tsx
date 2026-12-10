@@ -668,3 +668,56 @@ test('handoff de outra sessao citado na resposta nao conta', async ($, on) => {
 
   expect(w.cmds).toEqual([])
 })
+
+// Medido 09/12: a pasta tinha espacos, o caminho saia cortado
+// em \solucao\handoff-... e o clear era cancelado com o arquivo no disco.
+const ESPACO = 'D:\\cli\\12 - Relatório mensal (novo)\\solucao\\handoff-abcdef12.md'
+const ESPACO_FS = '/cli/12 - Relatório mensal (novo)/solucao/handoff-abcdef12.md'
+
+test('pasta com espaco: o Write basta', async ($, on) => {
+  const w = mundo(on, {})
+
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'clear-segue' })
+  await ui.unmount()
+
+  await $.tool.call({ tool: 'Write', file_path: ESPACO, content: '' } as any)
+  w.fora.set(ESPACO_FS, w.clock.now())
+  await $.turn.complete(fim('answer', 'gravado'))
+  await w.clock.advance(300)
+
+  expect(w.cmds).toEqual(['clear'])
+  expect(w.prompts[1]).toContain(`segue pelo handoff ${ESPACO}`)
+})
+
+test('pasta com espaco: so citado na resposta, depois de outro caminho', async ($, on) => {
+  const w = mundo(on, {})
+
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'clear-segue' })
+  await ui.unmount()
+
+  w.fora.set(ESPACO_FS, w.clock.now())
+  await $.turn.complete(fim('answer', `D:\\cli\\.claude recusou. CLEAR: ${ESPACO}`))
+  await w.clock.advance(300)
+
+  expect(w.cmds).toEqual(['clear'])
+  expect(w.prompts[1]).toContain(`segue pelo handoff ${ESPACO}`)
+})
+
+test('caminho errado na resposta nao apaga o que o Write mostrou', async ($, on) => {
+  const w = mundo(on, {})
+
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'clear-segue' })
+  await ui.unmount()
+
+  await $.tool.call({ tool: 'Write', file_path: ESPACO, content: '' } as any)
+  w.fora.set(ESPACO_FS, w.clock.now())
+  await $.turn.complete(
+    fim('answer', '[handoff](D:/cli/12%20-%20Relatorio/solucao/handoff-abcdef12.md)'),
+  )
+  await w.clock.advance(300)
+
+  expect(w.cmds).toEqual(['clear'])
+})
