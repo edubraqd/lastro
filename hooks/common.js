@@ -51,10 +51,12 @@ function readPeaks() {
 }
 
 // Write to a temp file and rename it into place: sessions run in parallel and
-// a reader must never see a half-written file.
+// a reader must never see a half-written file. fsync before the rename: without it a
+// crash keeps the new name and loses the data (21/12: 2.8 MB of NUL, hooks blind).
 function writePeaks(peaks) {
   const tmp = peaksPath + '.' + process.pid + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(peaks, null, 1));
+  const fd = fs.openSync(tmp, 'w');
+  try { fs.writeFileSync(fd, JSON.stringify(peaks, null, 1)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   try { fs.renameSync(tmp, peaksPath); } catch (e) { fs.unlinkSync(tmp); throw e; }
 }
 

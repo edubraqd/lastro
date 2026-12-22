@@ -998,6 +998,19 @@ class HooksTest(unittest.TestCase):
         pk = self.peaks() if os.path.exists(os.path.join(self.cfg, '.context-peaks.json')) else {}
         self.assertNotIn(sid, pk, 'nothing written without the lock')
 
+    def test_peaks_reach_the_disk_before_the_rename(self):
+        """A crash 73 s after a write left the file at full size and all NUL (21/12): the rename was
+        journaled, the data was not. A crash cannot be staged here, so this checks the order."""
+        js = ("const fs=require('fs'),log=[];"
+              "for(const n of ['fsyncSync','renameSync']){const f=fs[n];fs[n]=(...a)=>{log.push(n);return f(...a);};}"
+              "const c=require(process.argv[1]);c.writePeaks({s:{peak:1}});"
+              "console.log(JSON.stringify([log,c.readPeaks()]));")
+        cfg = os.path.join(self.tmp, 'flush'); os.makedirs(cfg)
+        r = subprocess.run(['node', '-e', js, os.path.join(REPO, 'hooks', 'common.js')], capture_output=True, env=self.hook_env({'CLAUDE_CONFIG_DIR': cfg}))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), [['fsyncSync', 'renameSync'], {'s': {'peak': 1}}])
+        self.assertEqual(os.listdir(cfg), ['.context-peaks.json'], 'no temp file left')
+
 
 if __name__ == '__main__':
     unittest.main()
