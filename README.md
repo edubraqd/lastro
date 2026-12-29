@@ -160,6 +160,7 @@ Python 3.8+, stdlib only. Reads `~/.claude/projects/*/*.jsonl` (or
 ```bash
 python tools/ledger.py                   # the SAVINGS table on your transcripts
 python tools/before_after.py --split 2026-09-14 --daily   # did a change on day X move the bill? (report/usage-real-2026-09-17.md)
+python tools/sources.py --days 7         # who put the tokens in the context: prefix, tool catalogues, model output, tool results
 python tools/sessions.py                 # per-session usage, dedup, cost split
 python tools/sessions.py --last 0 --min-calls 5
 python tools/breaks.py                   # cache breaks classified: ttl / prune / resume / ...

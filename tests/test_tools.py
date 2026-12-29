@@ -335,6 +335,21 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(ledger.sheet("claude-haiku-5-5")["out"], 0.5 / M)
         self.assertEqual(ledger.sheet("claude-haiku-5-5", 100001)["out"], 2.5 / M)   # x5 above a 100k prompt
         self.assertEqual(ledger.sheet("<synthetic>"), ledger.sheet("claude-opus-5"))
+        # platform.claude.com pricing, 2026-12-28: 5.6 costs what 5.5 costs, Fable 5.2 is 20% below 5.1
+        self.assertEqual(ledger.sheet("claude-opus-5-6"), ledger.sheet("claude-opus-5-5"))
+        self.assertEqual(ledger.sheet("claude-sonnet-5-6"), ledger.sheet("claude-sonnet-5-5"))
+        self.assertEqual(ledger.sheet("claude-fable-5-2"),
+                         {"input": 8 / M, "cw5m": 10 / M, "cw1h": 16 / M, "cr": 0.20 / M, "out": 40 / M})
+
+    def test_a_model_without_a_listed_price_says_so(self):
+        """Opus 5.6 was priced as Opus 5 (reads 2.5x too high) and nothing showed it."""
+        u = {"input_tokens": 5, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 0, "output_tokens": 50}
+        for model, warns in (("claude-opus-9-9", True), ("claude-opus-5-6", False), ("claude-haiku-4-5-20251001", False)):
+            cfg, _ = self._write([("r0", "m0", model, "2026-12-28T10:00:00.000Z", u, [])])
+            r = run_tool("ledger.py", "--min-calls", "1", cfg=cfg)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual("no list price for %s" % model in r.stderr, warns, r.stderr)
+            self.assertLessEqual(r.stderr.count("no list price"), 1)
 
     def _write(self, rows, name="s5"):
         """One transcript from (requestId, message.id, model, ts, usage, content) rows; returns (cfg, path)."""
