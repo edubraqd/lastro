@@ -6,6 +6,11 @@
       "name": "clear-segue",
       "source": "./mods/clear-segue",
       "description": "Botao Clear + Segue acima do prompt: grava o handoff, roda /clear e retoma sozinho."
+    },
+    {
+      "name": "catalogo-enxuto",
+      "source": "./mods/catalogo-enxuto",
+      "description": "Encolhe a abertura da sessao sem perder ferramenta: agrupa os nomes por servidor MCP e adia as que quase nao se usam."
     }
   ]
 }

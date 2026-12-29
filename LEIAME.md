@@ -164,6 +164,7 @@ Python 3.8+, só stdlib. Lê `~/.claude/projects/*/*.jsonl` (ou
 ```bash
 python tools/ledger.py                   # a tabela do SAVINGS.md nos seus transcripts
 python tools/before_after.py --split 2026-09-14 --daily   # uma mudança no dia X mexeu na conta? (report/usage-real-2026-09-17.md)
+python tools/sources.py --days 7         # quem pôs os tokens no contexto: prefixo, catálogos, saída do modelo, ferramentas
 python tools/sessions.py                 # uso por sessão, dedup, divisão do custo
 python tools/sessions.py --last 0 --min-calls 5
 python tools/breaks.py                   # quebras de cache classificadas: ttl / prune / resume / ...

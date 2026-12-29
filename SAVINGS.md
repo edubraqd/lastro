@@ -102,6 +102,31 @@ show (quality of work split across sessions) in
 [report/usage-real-2026-09-17.md](report/usage-real-2026-09-17.md);
 `python tools/before_after.py --split <day>` on your own logs.
 
+## December 2026: the prices moved, so the bill moved
+
+Opus and Sonnet 5.5 and 5.6 read cache at 0.05x of input, half the ratio the
+table above was priced at. Same machine, seven days to 2026-12-28, US$3,949,
+`python tools/sources.py --days 7` (R2 0.996):
+
+| what the main thread pays for | share |
+|---|---|
+| model output: generated 23%, then carried back into the context 14% | 37% |
+| what a session opens with: system, tools and CLAUDE.md 16%, catalogues of deferred tools, skills, MCP servers and agents 14% | 30% |
+| tool results | 19% |
+| summaries and what is sent again after a cut | 11% |
+
+The list of deferred tools alone was US$292 of that week (7.4%, subagents
+included): 1,104 names, 33,620 tokens, each repeating its server's prefix.
+Grouped by server the same names cost 10,546 tokens (-69%), and the text
+expands back to the original. That is [mods/catalogo-enxuto](mods/catalogo-enxuto).
+Over 20 paired sessions with ~945 names connected the median opening fell from
+75.3k to 45.3k tokens, and Claude named the right tool 180 times out of 180 in
+both arms.
+
+Compressing tool output, by contrast, would touch about 1% of this bill. What
+was tried, what lost, and the sources:
+[report/economia-2026-12-28.md](report/economia-2026-12-28.md) (Portuguese).
+
 ## How to get your own numbers
 
 ```bash

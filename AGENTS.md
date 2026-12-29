@@ -13,10 +13,15 @@ every call), 30% cache writes (mostly a few large re-writes after a break),
 8% output. The fixed prefix (system prompt, CLAUDE.md, tools) is ~80k of a
 ~320k average call. Configuration files move ~2%. Session shape moves the rest.
 
+Since the 5.5 models read cache at 0.05x, the same machine pays 37% for model
+output (generated, then carried back), 30% for what a session opens with and
+19% for tool results (December 2026). `python tools/sources.py` gives yours.
+
 ## Rules of behaviour that cost nothing and are measured
 
 1. **Pick model, effort and fast mode before the long stretch.** Changing
-   effort mid-session re-wrote the whole history 31% of the time; a model
+   effort mid-session re-wrote the whole history 31% of the time (before
+   Opus/Sonnet 5.5; from those on, the cache survives it); a model
    switch or `--resume` re-writes it every time behind a 49k shared prefix.
    Fast mode's header is in the cache key: first fast request re-reads all.
 2. **Connect MCP servers and load skills at the start, not in the middle.**
@@ -43,7 +48,11 @@ every call), 30% cache writes (mostly a few large re-writes after a break),
    Plugin skills ignore the setting.
 8. **Do not set `promptCacheTtl` or `subagentPromptCacheTtl`.** Main thread
    is already 1h on 100% of writes; forcing 1h on subagents costs more than
-   the breaks it prevents. `CLAUDE_CODE_COLD_COMPACT` is dead code.
+   the breaks it prevents (December 2026: a wash, 8% either way by week).
+   `CLAUDE_CODE_COLD_COMPACT` is dead code.
+9. **Count the connected MCP servers.** Every tool name is written into every
+   session: 1,104 names were 33.6k tokens, 7% of a week. Disconnect the ones
+   nobody calls; `mods/catalogo-enxuto` groups the rest (−69%, nothing lost).
 
 ## What a full configuration is worth (so you can defend it)
 
